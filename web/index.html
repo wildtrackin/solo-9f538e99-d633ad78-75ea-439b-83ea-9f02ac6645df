@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>鱼排速冻试冻台 · 冰晶带工艺求解</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b6fb3'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='white'%3E%E2%9D%84%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">❄</div>
+      <div>
+        <h1>鱼排速冻试冻台</h1>
+        <p class="subtitle">一维导热 · 分段体积焓 · 冰晶带时长 D 约束 · C++ 求解核心</p>
+      </div>
+    </div>
+    <div class="top-status">
+      <span id="coreVersion" class="chip chip-muted">核心加载中…</span>
+      <span id="batchBadge" class="badge badge-active">批次正常</span>
+      <button id="refreshBtn" class="btn btn-ghost" type="button">刷新状态</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 左列：批次与工段 -->
+    <section class="col col-left">
+      <div class="card">
+        <div class="card-head">
+          <h2>批次与冰晶带上限</h2>
+        </div>
+        <div class="form-row">
+          <label class="field">
+            <span>上限 D（小时，0&lt;D≤10）</span>
+            <input id="dInput" type="number" min="0" max="10" step="any" value="1" inputmode="decimal" />
+          </label>
+          <button id="setDBtn" class="btn btn-primary" type="button">设置 D</button>
+          <button id="resetBtn" class="btn btn-danger-ghost" type="button">新建批次</button>
+        </div>
+        <p class="hint">D 为中心首次 ≤ −1℃ 至首次 ≤ −5℃ 的允许时长；超限立即降级锁定，锁定后仅可新建批次。</p>
+        <div id="lockBanner" class="lock-banner hidden">
+          <strong>⚠ 批次已降级锁定</strong>
+          <span id="lockReason"></span>
+        </div>
+        <div id="msgLine" class="msg-line" role="status" aria-live="polite"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>登记已执行工段</h2>
+          <span class="card-tag">风温 ∈ [−40, 0]℃ · 时长 ∈ (0, 10]</span>
+        </div>
+        <form id="segForm" class="form-grid" novalidate>
+          <label class="field">
+            <span>风温 T风（℃）</span>
+            <input id="taInput" type="number" min="-40" max="0" step="any" placeholder="例如 -36" inputmode="decimal" required />
+          </label>
+          <label class="field">
+            <span>时长（小时）</span>
+            <input id="durInput" type="number" min="0" max="10" step="any" placeholder="例如 0.5" inputmode="decimal" required />
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">登记并推进批次</button>
+        </form>
+        <p class="hint">登记即按该恒定风温完成工段推进并持久化；坏参拒收且批次原状不变。</p>
+        <div class="table-wrap">
+          <table class="seg-table">
+            <thead>
+              <tr><th>#</th><th>风温 ℃</th><th>时长 h</th><th>累计时刻 h</th><th>段末中心 ℃</th><th>段末表面 ℃</th></tr>
+            </thead>
+            <tbody id="segTbody">
+              <tr><td colspan="6" class="empty">尚无已登记工段（新批初温 5℃）</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>能量守恒台账</h2><span class="card-tag">判据 |累计焓降 − 散热量| ≤ 1e-6</span></div>
+        <div class="energy-grid">
+          <div class="energy-item"><span class="k">累计焓降 ΔH</span><span id="eDrop" class="v">–</span></div>
+          <div class="energy-item"><span class="k">累计散热量 Q</span><span id="eHeat" class="v">–</span></div>
+          <div class="energy-item"><span class="k">差值 |ΔH−Q|</span><span id="eDiff" class="v v-ok">–</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右列：状态仪表与试算 -->
+    <section class="col col-right">
+      <div class="card gauges-card">
+        <div class="gauge">
+          <div class="gauge-label">中心温度</div>
+          <div id="centerTemp" class="gauge-value">5.00<span>℃</span></div>
+          <div class="gauge-sub">阈值 −1 / −5 / −18</div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-label">表面温度（每面）</div>
+          <div id="surfaceTemp" class="gauge-value">5.00<span>℃</span></div>
+          <div class="gauge-sub">边界热流 2·(T表面−T风)</div>
+        </div>
+        <div class="gauge">
+          <div class="gauge-label">批次时刻</div>
+          <div id="batchTime" class="gauge-value">0.000<span>h</span></div>
+          <div class="gauge-sub">含全部已登记工段</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>冰晶带进度（中心 −1℃ → −5℃）</h2>
+          <span id="bandPhase" class="chip chip-muted">未进入</span>
+        </div>
+        <div class="band-track">
+          <div id="bandFill" class="band-fill"></div>
+          <div class="band-marker m1" style="left:0%"><span>−1℃</span></div>
+          <div class="band-marker m5" style="left:100%"><span>−5℃</span></div>
+        </div>
+        <div class="band-meta">
+          <div><span>首次 ≤−1℃ 时刻</span><b id="tM1">–</b></div>
+          <div><span>首次 ≤−5℃ 时刻</span><b id="tM5">–</b></div>
+          <div><span>冰晶带时长</span><b id="bandDur">–</b></div>
+          <div><span>D 上限</span><b id="dVal">1.00 h</b></div>
+        </div>
+        <div class="time-budget">
+          <div class="tb-label"><span>时间预算消耗（带内经过 / D）</span><span id="timeRatioText">0%</span></div>
+          <div class="tb-track"><div id="timeRatioFill" class="tb-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>试冻试算（只读，不改批次）</h2>
+          <span class="card-tag">恒定风温 ∈ [−40, −20]℃</span>
+        </div>
+        <div class="trial-actions">
+          <button id="trialBtn" class="btn btn-accent" type="button">执行试算：求满足 D 的最高风温</button>
+          <span id="trialMeta" class="hint"></span>
+        </div>
+        <div id="trialResult" class="trial-result">
+          <div class="trial-placeholder">尚未试算。试算将从当前批次状态出发，在 −40～−20℃ 中二分搜索满足冰晶带 D 约束的最高恒定风温，并给出中心达 −18℃ 的时刻。</div>
+        </div>
+        <div class="chart-block">
+          <div class="chart-title">冰晶带时长 — 风温扫描曲线（红线为 D）</div>
+          <canvas id="scanChart" class="chart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>温度历程</h2>
+          <span class="legend">
+            <i class="lg lg-center"></i>中心
+            <i class="lg lg-surface"></i>表面
+            <i class="lg lg-trial"></i>试算延续
+          </span>
+        </div>
+        <canvas id="trajChart" class="chart chart-tall"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>鱼排速冻试冻台 · 核心为 C++17 库（libfreeze_core.so，C ABI）· 后端 Python 标准库 ctypes · Docker Compose 启动</span>
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

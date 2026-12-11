@@ -1,0 +1,14 @@
+# 构建产物与本地状态不进入镜像上下文
+core/build/
+**/*.o
+**/*.so
+!core/libfreeze_core.so
+data/
+verification/
+.git/
+.gitignore
+*.log
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store

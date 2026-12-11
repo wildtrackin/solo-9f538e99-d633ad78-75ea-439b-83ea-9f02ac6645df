@@ -1,0 +1,25 @@
+# 构建产物
+core/build/
+core/*.so
+core/freeze-cli
+core/freeze-test
+
+# 运行期数据（本地直接运行时默认落在仓库 data/）
+data/
+*.bin
+*.bin.tmp
+state.json
+
+# 验证产物（日志/截图体积大，不入库）
+verification/screenshots/
+verification/*.log
+verification/*.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 系统/编辑器
+.DS_Store
+*.swp

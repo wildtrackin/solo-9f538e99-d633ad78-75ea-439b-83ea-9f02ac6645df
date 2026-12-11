@@ -1,0 +1,30 @@
+services:
+  freeze-bench:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: freeze-bench:1.0.0
+    container_name: freeze-fish-bench
+    ports:
+      - "${FREEZE_PORT:-8080}:8080"
+    environment:
+      # 容器内固定监听 8080；宿主端口可用 FREEZE_PORT 覆盖
+      PORT: "8080"
+      HOST: "0.0.0.0"
+      FREEZE_DATA_DIR: /data
+      FREEZE_CORE_LIB: /app/libfreeze_core.so
+      FREEZE_WEB_DIR: /app/web
+    volumes:
+      # 批次快照持久化：容器重启/重建后工段与批次状态保留
+      - freeze-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-I", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=4).status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 3s
+
+volumes:
+  freeze-data:
+    name: freeze-fish-data
